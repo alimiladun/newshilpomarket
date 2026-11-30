@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 
 const LOCAL_ORIGINS = ['http://localhost:3000', 'http://localhost:5173'];
+const PRODUCTION_ORIGIN = 'https://github-website-editor.vercel.app';
+const PREVIEW_HOST_PATTERN = /^github-website-editor-[a-z0-9-]+\.vercel\.app$/i;
 
 function getAllowedOrigins() {
   const configuredOrigins = process.env.CORS_ALLOWED_ORIGINS
@@ -19,11 +21,24 @@ function corsHeaders(origin) {
     Vary: 'Origin',
   });
 
-  if (origin && getAllowedOrigins().has(origin)) {
+  if (origin && isAllowedOrigin(origin)) {
     headers.set('Access-Control-Allow-Origin', origin);
   }
 
   return headers;
+}
+
+function isAllowedOrigin(origin) {
+  if (getAllowedOrigins().has(origin)) return true;
+
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== 'https:' || url.origin !== origin) return false;
+
+    return url.origin === PRODUCTION_ORIGIN || PREVIEW_HOST_PATTERN.test(url.hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function middleware(request) {
