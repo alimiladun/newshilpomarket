@@ -74,6 +74,8 @@ export async function POST(request) {
       _id: admin._id,
       email: admin.email,
       name: admin.name,
+      phone: admin.phone,
+      address: admin.address,
       role: admin.role
     };
 

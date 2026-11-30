@@ -8,10 +8,20 @@ const productSchema = new mongoose.Schema({
     trim: true,
     maxlength: [200, 'Product name cannot exceed 200 characters']
   },
+  name_bn: {
+    type: String,
+    trim: true,
+    maxlength: [200, 'Product name cannot exceed 200 characters']
+  },
   description: {
     type: String,
     required: false,
     default: 'উচ্চমানের পাইকারি কাঁচামাল। সরাসরি প্রস্তুতকারক ও মিল থেকে সরবরাহ। | High quality wholesale raw materials.',
+    trim: true,
+    maxlength: [5000, 'Description cannot exceed 5000 characters']
+  },
+  description_bn: {
+    type: String,
     trim: true,
     maxlength: [5000, 'Description cannot exceed 5000 characters']
   },

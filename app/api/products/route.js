@@ -22,7 +22,11 @@ export async function GET(request) {
     const limit = parseInt(searchParams.get('limit')) || 20;
     const includeTotal = searchParams.get('includeTotal') === 'true';
 
-    let query = { isActive: true };
+    const includeInactiveRequested = searchParams.get('includeInactive') === 'true';
+    const token = request.headers.get('authorization')?.replace('Bearer ', '');
+    const decoded = includeInactiveRequested && token ? verifyToken(token) : null;
+    const isAdmin = decoded?.type === 'admin' || decoded?.role === 'admin';
+    let query = isAdmin ? {} : { isActive: true };
 
     // Filter by supplier
     if (supplierId) {
@@ -106,8 +110,9 @@ export async function GET(request) {
 
     // Only select the fields needed for the product card — no populate needed
     // because supplierName is already denormalized on the product document.
-    const LIST_FIELDS =
-      '_id name price unit minOrder inStock images primaryImage category rating reviewCount supplierName supplier location';
+    const LIST_FIELDS = isAdmin
+      ? '_id name name_bn description description_bn price unit minOrder inStock stockQuantity isActive images primaryImage category rating reviewCount supplierName supplier location createdAt'
+      : '_id name name_bn price unit minOrder inStock images primaryImage category rating reviewCount supplierName supplier location';
 
     const productsPromise = Product.find(query)
       .select(LIST_FIELDS)
@@ -189,26 +194,22 @@ export async function POST(request) {
     await connectDB();
 
     const token = request.headers.get('authorization')?.replace('Bearer ', '');
-    if (!token) {
+    const decoded = token ? verifyToken(token) : null;
+    const isAdmin = decoded?.type === 'admin' || decoded?.role === 'admin';
+    if (!decoded || (!isAdmin && decoded.type !== 'supplier')) {
       return NextResponse.json({
         success: false,
-        message: 'Authentication required'
-      }, { status: 401 });
-    }
-
-    const decoded = verifyToken(token);
-    if (!decoded || decoded.type !== 'supplier') {
-      return NextResponse.json({
-        success: false,
-        message: 'Invalid authentication'
+        message: 'Supplier or admin authentication required'
       }, { status: 401 });
     }
 
     const body = await request.json();
 
-    // Get supplier info
-    const supplier = await Supplier.findById(decoded.id).select('firstName lastName companyName phone address');
-    if (!supplier) {
+    // Supplier listings use their profile; admin listings are owned by the admin account.
+    const supplier = isAdmin
+      ? null
+      : await Supplier.findById(decoded.id).select('firstName lastName companyName phone address');
+    if (!isAdmin && !supplier) {
       return NextResponse.json({
         success: false,
         message: 'Supplier not found'
@@ -264,22 +265,27 @@ export async function POST(request) {
     // Prepare product data
     const productData = {
       name: body.name,
+      name_bn: body.name_bn || body.name,
       description: body.description?.trim() || autoDesc,
+      description_bn: body.description_bn?.trim() || body.description?.trim() || autoDesc,
       category: body.category || 'Other',
       categoryId: catId,
       price: parseFloat(body.price),
       unit: body.unit || 'tons',
       minOrder: body.minOrder ? parseInt(body.minOrder) : 1,
       maxOrder: body.maxOrder ? parseInt(body.maxOrder) : 10000,
-      stockQuantity: body.stock ? parseInt(body.stock) : (body.stockQuantity ? parseInt(body.stockQuantity) : 100),
+      stockQuantity: body.stockQuantity !== undefined
+        ? parseInt(body.stockQuantity)
+        : (body.stock !== undefined ? parseInt(body.stock) : 100),
       inStock: inStockStatus,
       images: formattedImages,
       primaryImage,
+      isActive: body.isActive ?? body.is_active ?? true,
       specifications: body.specifications || {},
       tags: body.tags || [body.category || 'raw-materials'],
       supplier: decoded.id,
-      supplierName: supplier.companyName || `${supplier.firstName} ${supplier.lastName}`.trim(),
-      location: body.location || body.origin || supplier.address || 'বাংলাদেশ',
+      supplierName: body.supplierName || supplier?.companyName || (supplier ? `${supplier.firstName} ${supplier.lastName}`.trim() : 'ShilpoMarket Admin'),
+      location: body.location || body.origin || supplier?.address || 'বাংলাদেশ',
       shipping: {
         deliveryTime: body.leadTime ? `${body.leadTime} days` : '১-৩ কার্যদিবস | 1-3 business days'
       }

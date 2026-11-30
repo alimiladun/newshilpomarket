@@ -18,6 +18,14 @@ const adminSchema = new mongoose.Schema({
     type: String,
     default: 'Admin'
   },
+  phone: {
+    type: String,
+    trim: true
+  },
+  address: {
+    type: String,
+    trim: true
+  },
   role: {
     type: String,
     default: 'admin'

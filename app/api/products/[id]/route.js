@@ -12,7 +12,7 @@ export async function GET(request, { params }) {
     
     // Select only the fields the detail page actually renders
     const DETAIL_FIELDS =
-      'name description category price unit minOrder maxOrder inStock stockQuantity images primaryImage supplierName supplier location specifications shipping rating reviewCount isFeatured tags slug createdAt';
+      'name name_bn description description_bn category price unit minOrder maxOrder inStock stockQuantity images primaryImage supplierName supplier location specifications shipping rating reviewCount isFeatured tags slug createdAt';
 
     const product = await Product.findById(id)
       .select(DETAIL_FIELDS)
@@ -54,18 +54,12 @@ export async function PUT(request, { params }) {
     await connectDB();
 
     const token = request.headers.get('authorization')?.replace('Bearer ', '');
-    if (!token) {
+    const decoded = token ? verifyToken(token) : null;
+    const isAdmin = decoded?.type === 'admin' || decoded?.role === 'admin';
+    if (!decoded || (!isAdmin && decoded.type !== 'supplier')) {
       return NextResponse.json({
         success: false,
-        message: 'Authentication required'
-      }, { status: 401 });
-    }
-
-    const decoded = verifyToken(token);
-    if (!decoded || decoded.type !== 'supplier') {
-      return NextResponse.json({
-        success: false,
-        message: 'Invalid authentication'
+        message: 'Supplier or admin authentication required'
       }, { status: 401 });
     }
 
@@ -81,7 +75,7 @@ export async function PUT(request, { params }) {
       }, { status: 404 });
     }
 
-    if (product.supplier.toString() !== decoded.id) {
+    if (!isAdmin && product.supplier.toString() !== decoded.id) {
       return NextResponse.json({
         success: false,
         message: 'Unauthorized to update this product'
@@ -89,26 +83,40 @@ export async function PUT(request, { params }) {
     }
 
     // Prepare update data
+    const images = Array.isArray(body.images)
+      ? body.images.map(image => typeof image === 'string' ? { url: image, resourceType: 'image' } : image)
+      : product.images;
+    const stockValue = body.stockQuantity ?? body.stock;
     const updateData = {
-      name: body.name,
-      description: body.description,
-      category: body.category,
-      price: parseFloat(body.price),
-      unit: body.unit || 'pieces',
-      minOrder: body.minOrder ? parseInt(body.minOrder) : 1,
-      maxOrder: body.maxOrder ? parseInt(body.maxOrder) : 10000,
-      stockQuantity: body.stock ? parseInt(body.stock) : 0,
-      inStock: body.stock ? parseInt(body.stock) > 0 : true,
-      images: body.images || [],
-      primaryImage: body.images && body.images.length > 0 ? body.images[0].url : null,
-      specifications: body.specifications || {},
-      tags: body.tags || [],
-      location: body.origin || '',
+      name: body.name ?? product.name,
+      name_bn: body.name_bn ?? product.name_bn ?? product.name,
+      description: body.description ?? product.description,
+      description_bn: body.description_bn ?? product.description_bn ?? product.description,
+      category: body.category ?? product.category,
+      categoryId: body.categoryId ?? product.categoryId,
+      price: body.price === undefined ? product.price : parseFloat(body.price),
+      unit: body.unit || product.unit || 'pieces',
+      minOrder: body.minOrder === undefined ? product.minOrder : parseInt(body.minOrder),
+      maxOrder: body.maxOrder === undefined ? product.maxOrder : parseInt(body.maxOrder),
+      stockQuantity: stockValue === undefined ? product.stockQuantity : parseInt(stockValue),
+      inStock: body.inStock === undefined
+        ? (stockValue === undefined ? product.inStock : parseInt(stockValue) > 0)
+        : Boolean(body.inStock),
+      isActive: body.isActive ?? body.is_active ?? product.isActive,
+      images,
+      primaryImage: Object.prototype.hasOwnProperty.call(body, 'primaryImage')
+        ? body.primaryImage
+        : (images.length > 0 ? images[0].url : product.primaryImage),
+      specifications: body.specifications ?? product.specifications,
+      tags: body.tags ?? product.tags,
+      location: body.location ?? body.origin ?? product.location,
       shipping: {
-        deliveryTime: body.leadTime ? `${body.leadTime} days` : body.shipping?.deliveryTime || '7-14 business days',
-        shippingCost: body.shipping?.shippingCost || body.shippingCost || 'Calculated at checkout',
-        freeShippingThreshold: body.shipping?.freeShippingThreshold || body.freeShippingThreshold || 0,
-        international: body.shipping?.international || body.internationalShipping || false
+        ...product.shipping?.toObject?.(),
+        ...body.shipping,
+        deliveryTime: body.leadTime ? `${body.leadTime} days` : body.shipping?.deliveryTime || product.shipping?.deliveryTime,
+        shippingCost: body.shipping?.shippingCost || body.shippingCost || product.shipping?.shippingCost,
+        freeShippingThreshold: body.shipping?.freeShippingThreshold ?? body.freeShippingThreshold ?? product.shipping?.freeShippingThreshold,
+        international: body.shipping?.international ?? body.internationalShipping ?? product.shipping?.international
       }
     };
 
@@ -142,18 +150,12 @@ export async function DELETE(request, { params }) {
     await connectDB();
 
     const token = request.headers.get('authorization')?.replace('Bearer ', '');
-    if (!token) {
+    const decoded = token ? verifyToken(token) : null;
+    const isAdmin = decoded?.type === 'admin' || decoded?.role === 'admin';
+    if (!decoded || (!isAdmin && decoded.type !== 'supplier')) {
       return NextResponse.json({
         success: false,
-        message: 'Authentication required'
-      }, { status: 401 });
-    }
-
-    const decoded = verifyToken(token);
-    if (!decoded || decoded.type !== 'supplier') {
-      return NextResponse.json({
-        success: false,
-        message: 'Invalid authentication'
+        message: 'Supplier or admin authentication required'
       }, { status: 401 });
     }
 
@@ -168,7 +170,7 @@ export async function DELETE(request, { params }) {
       }, { status: 404 });
     }
 
-    if (product.supplier.toString() !== decoded.id) {
+    if (!isAdmin && product.supplier.toString() !== decoded.id) {
       return NextResponse.json({
         success: false,
         message: 'Unauthorized to delete this product'
@@ -200,18 +202,12 @@ export async function PATCH(request, { params }) {
     await connectDB();
 
     const token = request.headers.get('authorization')?.replace('Bearer ', '');
-    if (!token) {
+    const decoded = token ? verifyToken(token) : null;
+    const isAdmin = decoded?.type === 'admin' || decoded?.role === 'admin';
+    if (!decoded || (!isAdmin && decoded.type !== 'supplier')) {
       return NextResponse.json({
         success: false,
-        message: 'Authentication required'
-      }, { status: 401 });
-    }
-
-    const decoded = verifyToken(token);
-    if (!decoded || decoded.type !== 'supplier') {
-      return NextResponse.json({
-        success: false,
-        message: 'Invalid authentication'
+        message: 'Supplier or admin authentication required'
       }, { status: 401 });
     }
 
@@ -226,7 +222,7 @@ export async function PATCH(request, { params }) {
       }, { status: 404 });
     }
 
-    if (product.supplier.toString() !== decoded.id) {
+    if (!isAdmin && product.supplier.toString() !== decoded.id) {
       return NextResponse.json({
         success: false,
         message: 'Unauthorized'

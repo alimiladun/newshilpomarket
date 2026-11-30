@@ -80,3 +80,32 @@ export async function GET(request) {
     );
   }
 }
+
+export async function PUT(request) {
+  try {
+    await connectDB();
+    const token = request.headers.get('authorization')?.replace('Bearer ', '');
+    const decoded = token ? verifyToken(token) : null;
+
+    if (!decoded || decoded.type !== 'buyer') {
+      return NextResponse.json({ success: false, message: 'Buyer authentication required' }, { status: 401 });
+    }
+
+    const buyer = await Buyer.findById(decoded.id);
+    if (!buyer) {
+      return NextResponse.json({ success: false, message: 'Buyer not found' }, { status: 404 });
+    }
+
+    const body = await request.json();
+    if (body.firstName !== undefined) buyer.firstName = body.firstName;
+    if (body.lastName !== undefined) buyer.lastName = body.lastName;
+    if (body.phone !== undefined) buyer.phone = String(body.phone).replace(/\D/g, '');
+    if (body.address !== undefined) buyer.address = body.address;
+    await buyer.save();
+
+    return NextResponse.json({ success: true, user: buyer.getPublicProfile() });
+  } catch (error) {
+    console.error('Update buyer profile error:', error);
+    return NextResponse.json({ success: false, message: error.message || 'Failed to update profile' }, { status: 500 });
+  }
+}
