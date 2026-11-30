@@ -23,20 +23,7 @@ export async function POST(request) {
     }
 
     // Find admin and include password
-    let admin = await Admin.findOne({ email }).select('+password');
-
-    // If admin doesn't exist and credentials match the default, create it
-    if (!admin && email === 'admin@shilpomarket.com' && password === 'ShilpoMarket#Admin2026') {
-      console.log('Creating default admin account...');
-      admin = await Admin.create({
-        email: 'admin@shilpomarket.com',
-        password: 'ShilpoMarket#Admin2026',
-        name: 'ShilpoMarket Master Admin',
-        role: 'admin'
-      });
-      // Fetch with password for verification
-      admin = await Admin.findOne({ email }).select('+password');
-    }
+    const admin = await Admin.findOne({ email }).select('+password');
 
     if (!admin) {
       return NextResponse.json(
