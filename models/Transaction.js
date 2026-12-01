@@ -53,7 +53,7 @@ const transactionSchema = new mongoose.Schema({
   },
   paymentMethod: {
     type: String,
-    enum: ['bank_transfer', 'mobile_banking', 'bkash', 'nagad', 'cash_on_delivery', 'challan', 'letter_of_credit', 'trade_finance', 'escrow'],
+    enum: ['bank_transfer', 'mobile_banking', 'bkash', 'nagad', 'cod', 'cash_on_delivery', 'card', 'challan', 'letter_of_credit', 'trade_finance', 'escrow'],
     required: true
   },
   description: {

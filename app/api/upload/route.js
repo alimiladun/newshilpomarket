@@ -32,6 +32,16 @@ export async function POST(request) {
       }, { status: 400 });
     }
 
+    if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
+      const bytes = await file.arrayBuffer();
+      const base64 = Buffer.from(bytes).toString('base64');
+      const url = `data:${file.type || 'application/octet-stream'};base64,${base64}`;
+      return NextResponse.json({
+        success: true,
+        data: { url, publicId: '', resourceType: 'image', fallback: true }
+      }, { status: 200 });
+    }
+
     // Convert file to buffer
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);

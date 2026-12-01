@@ -2,10 +2,16 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/database';
 import Buyer from '@/models/Buyer';
 import bcrypt from 'bcryptjs';
+import { verifyToken } from '@/lib/tokenUtils';
 
 // GET - Fetch all buyers
 export async function GET(request) {
   try {
+    const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+    const decoded = token ? verifyToken(token) : null;
+    if (!decoded || decoded.type !== 'admin') {
+      return NextResponse.json({ success: false, message: 'Admin access required' }, { status: 403 });
+    }
     console.log('Admin buyers GET API called');
     await connectDB();
     console.log('Database connected');

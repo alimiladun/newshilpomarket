@@ -3,6 +3,22 @@ import { connectDB } from '@/lib/database';
 import Admin from '@/models/Admin';
 import { verifyToken } from '@/lib/tokenUtils';
 
+export async function GET(request) {
+  try {
+    await connectDB();
+    const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+    const decoded = token ? verifyToken(token) : null;
+    if (!decoded || decoded.type !== 'admin') {
+      return NextResponse.json({ success: false, message: 'Admin authentication required' }, { status: 401 });
+    }
+    const admin = await Admin.findById(decoded.id).lean();
+    if (!admin) return NextResponse.json({ success: false, message: 'Admin not found' }, { status: 404 });
+    return NextResponse.json({ success: true, data: { admin: { _id: admin._id, email: admin.email, name: admin.name, phone: admin.phone, address: admin.address, role: admin.role } }, user: { _id: admin._id, email: admin.email, name: admin.name, phone: admin.phone, address: admin.address, role: admin.role } });
+  } catch (error) {
+    return NextResponse.json({ success: false, message: error.message || 'Failed to fetch admin profile' }, { status: 500 });
+  }
+}
+
 export async function PUT(request) {
   try {
     await connectDB();

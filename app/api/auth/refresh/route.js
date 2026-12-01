@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/database';
 import Supplier from '@/models/Supplier';
 import Buyer from '@/models/Buyer';
+import Admin from '@/models/Admin';
 import jwt from 'jsonwebtoken';
 import { generateToken, generateRefreshToken } from '@/lib/tokenUtils';
 
@@ -42,6 +43,8 @@ export async function POST(request) {
       user = await Supplier.findById(decoded.id);
     } else if (decoded.type === 'buyer') {
       user = await Buyer.findById(decoded.id);
+    } else if (decoded.type === 'admin') {
+      user = await Admin.findById(decoded.id);
     } else {
       return NextResponse.json(
         {
@@ -63,7 +66,7 @@ export async function POST(request) {
     }
 
     // Check if the refresh token matches the one stored in database
-    if (user.refreshToken !== refreshToken) {
+    if (decoded.type !== 'admin' && user.refreshToken !== refreshToken) {
       return NextResponse.json(
         {
           success: false,
@@ -74,7 +77,7 @@ export async function POST(request) {
     }
 
     // Check if account is active
-    if (!user.isActive) {
+    if (decoded.type !== 'admin' && !user.isActive) {
       return NextResponse.json(
         {
           success: false,
@@ -89,7 +92,7 @@ export async function POST(request) {
     const newRefreshToken = generateRefreshToken(user._id, decoded.type);
 
     // Update refresh token in database
-    user.refreshToken = newRefreshToken;
+    if (decoded.type !== 'admin') user.refreshToken = newRefreshToken;
     await user.save();
 
     return NextResponse.json(

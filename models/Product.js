@@ -1,257 +1,76 @@
 import mongoose from 'mongoose';
 
+const imageSchema = new mongoose.Schema({
+  url: { type: String, required: true },
+  publicId: String,
+  resourceType: { type: String, enum: ['image', 'video'], default: 'image' }
+}, { _id: false });
+
 const productSchema = new mongoose.Schema({
-  // Basic Information
-  name: {
-    type: String,
-    required: [true, 'Product name is required'],
-    trim: true,
-    maxlength: [200, 'Product name cannot exceed 200 characters']
-  },
-  name_bn: {
-    type: String,
-    trim: true,
-    maxlength: [200, 'Product name cannot exceed 200 characters']
-  },
-  description: {
-    type: String,
-    required: false,
-    default: 'উচ্চমানের পাইকারি কাঁচামাল। সরাসরি প্রস্তুতকারক ও মিল থেকে সরবরাহ। | High quality wholesale raw materials.',
-    trim: true,
-    maxlength: [5000, 'Description cannot exceed 5000 characters']
-  },
-  description_bn: {
-    type: String,
-    trim: true,
-    maxlength: [5000, 'Description cannot exceed 5000 characters']
-  },
-  
-  // Pricing
-  price: {
-    type: Number,
-    required: [true, 'Price is required'],
-    min: [0, 'Price cannot be negative']
-  },
-  unit: {
-    type: String,
-    required: [true, 'Unit is required'],
-    default: 'tons',
-    enum: [
-      'kg', 'tons', 'ton', 'pieces', 'piece', 'meters', 'meter',
-      'liters', 'liter', 'units', 'boxes', 'box', 'pallets',
-      'mon', 'bag', 'bags', 'cft', 'sqft', 'bundle', 'bundles', 'feet', 'foot', 'thak', 'drum'
-    ]
-  },
-  
-  // Order Limits
-  minOrder: {
-    type: Number,
-    required: [true, 'Minimum order quantity is required'],
-    min: [0, 'Minimum order cannot be negative']
-  },
-  maxOrder: {
-    type: Number,
-    default: 10000
-  },
-  
-  // Stock Management
-  inStock: {
-    type: Boolean,
-    default: true
-  },
-  stockQuantity: {
-    type: Number,
-    default: 0,
-    min: [0, 'Stock quantity cannot be negative']
-  },
-  
-  // Category
-  category: {
-    type: String,
-    required: [true, 'Category is required'],
-    trim: true
-  },
-  categoryId: {
-    type: Number,
-    required: [true, 'Category ID is required']
-  },
-  
-  // Images and Videos
-  images: [{
-    url: {
-      type: String,
-      required: true
-    },
-    publicId: {
-      type: String
-    },
-    resourceType: {
-      type: String,
-      enum: ['image', 'video'],
-      default: 'image'
-    }
-  }],
-  
-  // Primary image for thumbnails
-  primaryImage: {
-    type: String
-  },
-  
-  // Supplier Information
-  supplier: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Supplier',
-    required: [true, 'Supplier is required']
-  },
-  supplierName: {
-    type: String,
-    required: true
-  },
-  
-  // Location
-  location: {
-    type: String,
-    trim: true
-  },
-  
-  // Specifications (flexible key-value pairs)
-  specifications: {
-    type: Map,
-    of: String,
-    default: {}
-  },
-  
-  // Shipping Information
-  shipping: {
-    deliveryTime: {
-      type: String,
-      default: '7-14 business days'
-    },
-    shippingCost: {
-      type: String,
-      default: 'Calculated at checkout'
-    },
-    freeShippingThreshold: {
-      type: Number,
-      default: 0
-    },
-    international: {
-      type: Boolean,
-      default: false
-    }
-  },
-  
-  // Ratings and Reviews
-  rating: {
-    type: Number,
-    default: 0,
-    min: [0, 'Rating cannot be less than 0'],
-    max: [5, 'Rating cannot be more than 5']
-  },
-  reviewCount: {
-    type: Number,
-    default: 0
-  },
-  
-  // Product Status
-  isActive: {
-    type: Boolean,
-    default: true
-  },
-  isFeatured: {
-    type: Boolean,
-    default: false
-  },
-  
-  // Analytics
-  viewCount: {
-    type: Number,
-    default: 0
-  },
-  orderCount: {
-    type: Number,
-    default: 0
-  },
-  
-  // Additional Fields
-  tags: [{
-    type: String,
-    trim: true
-  }],
-  
-  // SEO
-  slug: {
-    type: String,
-    unique: true,
-    sparse: true
-  }
-}, {
-  timestamps: true,
-  toJSON: { virtuals: true },
-  toObject: { virtuals: true }
-});
+  title: { type: String, trim: true, maxlength: 200 },
+  name: { type: String, trim: true, maxlength: 200 },
+  name_bn: { type: String, trim: true, maxlength: 200 },
+  description: { type: String, trim: true, maxlength: 5000, default: '' },
+  description_bn: { type: String, trim: true, maxlength: 5000, default: '' },
+  price: { type: Number, required: true, min: 0 },
+  discountPrice: { type: Number, min: 0, default: 0 },
+  compareAtPrice: { type: Number, min: 0, default: 0 },
+  stock: { type: Number, default: 0, min: 0 },
+  quantity: { type: Number, default: 0, min: 0 },
+  stockQuantity: { type: Number, default: 0, min: 0 },
+  inStock: { type: Boolean, default: true },
+  category: { type: String, trim: true, default: 'Other' },
+  subCategory: { type: String, trim: true, default: '' },
+  categoryId: { type: Number, default: 10 },
+  images: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  primaryImage: String,
+  sku: { type: String, trim: true, default: '' },
+  unit: { type: String, trim: true, default: 'piece' },
+  moq: { type: Number, default: 1, min: 1 },
+  minOrder: { type: Number, default: 1, min: 1 },
+  maxOrder: { type: Number, default: 10000, min: 1 },
+  status: { type: String, enum: ['active', 'draft', 'out_of_stock'], default: 'active' },
+  isActive: { type: Boolean, default: true },
+  featured: { type: Boolean, default: false },
+  isFeatured: { type: Boolean, default: false },
+  specifications: { type: mongoose.Schema.Types.Mixed, default: {} },
+  supplier: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier', required: false },
+  supplierName: { type: String, default: 'ShilpoMarket Admin' },
+  location: { type: String, default: '' },
+  shipping: { type: mongoose.Schema.Types.Mixed, default: {} },
+  tags: [String],
+  rating: { type: Number, default: 0, min: 0, max: 5 },
+  reviewCount: { type: Number, default: 0 },
+  viewCount: { type: Number, default: 0 },
+  orderCount: { type: Number, default: 0 },
+  slug: { type: String, unique: true, sparse: true }
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
-// Compound indexes for the most common query patterns
-productSchema.index({ isActive: 1, createdAt: -1 });                          // Default "all active" list
-productSchema.index({ isActive: 1, isFeatured: 1, createdAt: -1 });           // Featured products
-productSchema.index({ isActive: 1, inStock: 1, createdAt: -1 });              // In-stock filter
-productSchema.index({ isActive: 1, category: 1, createdAt: -1 });             // Category list (default sort)
-productSchema.index({ isActive: 1, category: 1, price: 1 });                  // Category + price filter/sort
-productSchema.index({ isActive: 1, category: 1, rating: -1 });                // Category + rating sort
-productSchema.index({ isActive: 1, category: 1, inStock: 1, price: 1 });      // Category + inStock + price (most common filtered query)
-productSchema.index({ supplier: 1, isActive: 1, createdAt: -1 });             // Supplier's product list
+productSchema.index({ isActive: 1, createdAt: -1 });
+productSchema.index({ category: 1, price: 1 });
 
-// Text search index — name weighted 10x, tags 5x, description 1x
-productSchema.index({ name: 'text', description: 'text', tags: 'text' }, {
-  weights: { name: 10, tags: 5, description: 1 }
-});
-
-// Supporting indexes
-productSchema.index({ isActive: 1, price: 1 });       // Price sort without category filter
-productSchema.index({ isActive: 1, rating: -1 });      // Rating sort without category filter
-
-// Generate slug before saving
-productSchema.pre('save', function(next) {
-  if (this.isModified('name') && !this.slug) {
-    this.slug = this.name
-      .toLowerCase()
-      .replace(/[^\w\s-]/g, '')
-      .replace(/\s+/g, '-')
-      .replace(/-+/g, '-')
-      .trim();
-    
-    // Add ID to ensure uniqueness
-    if (this._id) {
-      this.slug = `${this.slug}-${this._id.toString().slice(-6)}`;
-    }
+productSchema.pre('validate', function(next) {
+  if (!this.name && this.title) this.name = this.title;
+  if (!this.title && this.name) this.title = this.name;
+  if (!this.stock && this.stockQuantity) this.stock = this.stockQuantity;
+  if (!this.quantity && this.stockQuantity) this.quantity = this.stockQuantity;
+  if (!this.stockQuantity && (this.stock || this.quantity)) this.stockQuantity = this.stock || this.quantity;
+  if (!this.slug && this.name) {
+    const base = this.name.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-').trim();
+    this.slug = `${base}-${this._id ? this._id.toString().slice(-6) : Date.now().toString().slice(-6)}`;
   }
   next();
 });
 
-// Method to increment view count
-productSchema.methods.incrementViewCount = async function() {
-  this.viewCount += 1;
-  await this.save();
-};
+productSchema.pre('save', function(next) {
+  this.stock = Math.max(0, Number(this.stock || this.quantity || this.stockQuantity || 0));
+  this.stockQuantity = this.stock;
+  this.quantity = this.stock;
+  this.inStock = this.stock > 0;
+  this.status = this.stock > 0 ? (this.status === 'draft' ? 'draft' : 'active') : 'out_of_stock';
+  this.isActive = this.status === 'active';
+  this.isFeatured = this.featured;
+  next();
+});
 
-// Method to update stock after order
-productSchema.methods.updateStock = async function(quantity) {
-  if (this.stockQuantity >= quantity) {
-    this.stockQuantity -= quantity;
-    this.orderCount += 1;
-    if (this.stockQuantity === 0) {
-      this.inStock = false;
-    }
-    await this.save();
-    return true;
-  }
-  return false;
-};
-
-if (process.env.NODE_ENV === 'development' && mongoose.models.Product) {
-  delete mongoose.models.Product;
-}
-
-const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
-
-export default Product;
+export default mongoose.models.Product || mongoose.model('Product', productSchema);
