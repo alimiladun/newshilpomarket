@@ -1,10 +1,27 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import cloudinary from '@/lib/cloudinary';
 import { verifyToken } from '@/lib/tokenUtils';
 
+const UPLOAD_DIRECTORY = path.join(process.cwd(), 'public', 'uploads');
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+function uploadResponse(request, file, buffer) {
+  return mkdir(UPLOAD_DIRECTORY, { recursive: true })
+    .then(async () => {
+      const extension = path.extname(file.name || '').replace(/[^a-zA-Z0-9.]/g, '').slice(0, 12);
+      const filename = `${Date.now()}-${randomUUID()}${extension}`;
+      await writeFile(path.join(UPLOAD_DIRECTORY, filename), buffer, { flag: 'wx' });
+      const url = new URL(`/uploads/${filename}`, request.url).toString();
+      return NextResponse.json({ success: true, url, data: { url, publicId: '', resourceType: 'image', fallback: true } });
+    });
+}
+
 export async function POST(request) {
   try {
-    const token = request.headers.get('authorization')?.replace('Bearer ', '');
+    const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
     if (!token) {
       return NextResponse.json({
         success: false,
@@ -13,11 +30,11 @@ export async function POST(request) {
     }
 
     const decoded = verifyToken(token);
-    if (!decoded) {
+    if (!decoded || !['admin', 'supplier'].includes(decoded.type)) {
       return NextResponse.json({
         success: false,
-        message: 'Invalid authentication'
-      }, { status: 401 });
+        message: decoded ? 'Admin or supplier access required' : 'Invalid authentication'
+      }, { status: decoded ? 403 : 401 });
     }
 
     const formData = await request.formData();
@@ -25,65 +42,54 @@ export async function POST(request) {
     const folder = formData.get('folder') || 'products';
     const resourceType = formData.get('resourceType') || 'image'; // image or video
 
-    if (!file) {
-      return NextResponse.json({
-        success: false,
-        message: 'No file provided'
-      }, { status: 400 });
+    if (!file || typeof file.arrayBuffer !== 'function') {
+      return NextResponse.json({ success: false, message: 'Select a file to upload' }, { status: 400 });
+    }
+    if (file.size === 0) return NextResponse.json({ success: false, message: 'The selected file is empty' }, { status: 400 });
+    if (file.size > MAX_FILE_SIZE) return NextResponse.json({ success: false, message: 'File size must be 10 MB or less' }, { status: 413 });
+    if (resourceType === 'image' && !file.type.startsWith('image/')) {
+      return NextResponse.json({ success: false, message: 'Please upload a valid image file' }, { status: 400 });
     }
 
-    if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
-      const bytes = await file.arrayBuffer();
-      const base64 = Buffer.from(bytes).toString('base64');
-      const url = `data:${file.type || 'application/octet-stream'};base64,${base64}`;
-      return NextResponse.json({
-        success: true,
-        data: { url, publicId: '', resourceType: 'image', fallback: true }
-      }, { status: 200 });
-    }
+    const buffer = Buffer.from(await file.arrayBuffer());
 
-    // Convert file to buffer
-    const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
-
-    // Upload to Cloudinary
-    const result = await new Promise((resolve, reject) => {
-      const uploadStream = cloudinary.uploader.upload_stream(
-        {
-          folder: `shilpomarket/${folder}`,
-          resource_type: resourceType,
-          transformation: resourceType === 'image' ? [
-            { width: 1200, height: 1200, crop: 'limit' },
-            { quality: 'auto' },
-            { fetch_format: 'auto' }
-          ] : undefined
-        },
-        (error, result) => {
-          if (error) reject(error);
-          else resolve(result);
-        }
-      );
-
-      uploadStream.end(buffer);
-    });
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        url: result.secure_url,
-        publicId: result.public_id,
-        resourceType: result.resource_type,
-        format: result.format,
-        width: result.width,
-        height: result.height
+    const cloudinaryConfigured = [process.env.CLOUDINARY_CLOUD_NAME, process.env.CLOUDINARY_API_KEY, process.env.CLOUDINARY_API_SECRET]
+      .every(value => value && !/^(your[-_ ]|placeholder|change[-_ ]?me|xxx|<)/i.test(value.trim()));
+    if (cloudinaryConfigured) {
+      try {
+        const result = await new Promise((resolve, reject) => {
+          cloudinary.uploader.upload_stream(
+            {
+              folder: `shilpomarket/${String(folder).replace(/[^a-zA-Z0-9/_-]/g, '') || 'products'}`,
+              resource_type: resourceType,
+              transformation: resourceType === 'image' ? [
+                { width: 1200, height: 1200, crop: 'limit' },
+                { quality: 'auto' },
+                { fetch_format: 'auto' }
+              ] : undefined
+            },
+            (error, result) => error ? reject(error) : resolve(result)
+          ).end(buffer);
+        });
+        const url = result.secure_url || result.url;
+        if (!url) throw new Error('Cloudinary returned no image URL');
+        return NextResponse.json({
+          success: true,
+          url,
+          data: { url, publicId: result.public_id, resourceType: result.resource_type, format: result.format, width: result.width, height: result.height }
+        });
+      } catch (error) {
+        console.error('Cloudinary upload failed; saving the image locally:', error);
       }
-    }, { status: 200 });
+    }
+
+    return await uploadResponse(request, file, buffer);
 
   } catch (error) {
     console.error('Upload error:', error);
     return NextResponse.json({
       success: false,
-      message: error.message || 'Failed to upload file'
+      message: error.message || 'Could not save the uploaded file'
     }, { status: 500 });
   }
 }
@@ -99,11 +105,11 @@ export async function DELETE(request) {
     }
 
     const decoded = verifyToken(token);
-    if (!decoded) {
+    if (!decoded || !['admin', 'supplier'].includes(decoded.type)) {
       return NextResponse.json({
         success: false,
-        message: 'Invalid authentication'
-      }, { status: 401 });
+        message: decoded ? 'Admin or supplier access required' : 'Invalid authentication'
+      }, { status: decoded ? 403 : 401 });
     }
 
     const { publicId } = await request.json();

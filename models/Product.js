@@ -73,4 +73,8 @@ productSchema.pre('save', function(next) {
   next();
 });
 
+if (process.env.NODE_ENV === 'development' && mongoose.models.Product) {
+  delete mongoose.models.Product;
+}
+
 export default mongoose.models.Product || mongoose.model('Product', productSchema);

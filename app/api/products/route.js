@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import mongoose from 'mongoose';
 import { connectDB } from '@/lib/database';
 import Product from '@/models/Product';
 import { verifyToken } from '@/lib/tokenUtils';
@@ -12,8 +11,10 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const q = searchParams.get('q') || searchParams.get('search') || '';
     const category = searchParams.get('category');
-    const minPrice = Number(searchParams.get('minPrice'));
-    const maxPrice = Number(searchParams.get('maxPrice'));
+    const minPriceParam = searchParams.get('minPrice');
+    const maxPriceParam = searchParams.get('maxPrice');
+    const minPrice = minPriceParam === null ? null : Number(minPriceParam);
+    const maxPrice = maxPriceParam === null ? null : Number(maxPriceParam);
     const sort = searchParams.get('sort') || 'newest';
     const page = Math.max(1, Number(searchParams.get('page')) || 1);
     const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 20));
@@ -22,14 +23,16 @@ export async function GET(request) {
     const decoded = token ? verifyToken(token) : null;
     const isAdmin = decoded?.type === 'admin';
 
-    const query = isAdmin || includeInactive ? {} : { $or: [{ isActive: true }, { status: 'active' }] };
+    const query = isAdmin || includeInactive
+      ? {}
+      : { $or: [{ isActive: true }, { status: { $in: ['active', 'out_of_stock'] } }] };
     if (q.trim()) {
       const regex = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       query.$and = [{ $or: [{ name: regex }, { title: regex }, { name_bn: regex }, { description: regex }, { category: regex }] }];
     }
     if (category && category !== 'all') query.category = new RegExp(`^${category}$`, 'i');
-    if (Number.isFinite(minPrice) && minPrice >= 0) query.price = { ...query.price, $gte: minPrice };
-    if (Number.isFinite(maxPrice) && maxPrice >= 0) query.price = { ...query.price, $lte: maxPrice };
+    if (minPrice !== null && Number.isFinite(minPrice) && minPrice >= 0) query.price = { ...query.price, $gte: minPrice };
+    if (maxPrice !== null && Number.isFinite(maxPrice) && maxPrice >= 0) query.price = { ...query.price, $lte: maxPrice };
 
     let sortQuery = { createdAt: -1 };
     if (sort === 'price_asc' || sort === 'low') sortQuery = { price: 1 };
@@ -39,7 +42,10 @@ export async function GET(request) {
       Product.find(query).sort(sortQuery).skip((page - 1) * limit).limit(limit).lean(),
       Product.countDocuments(query)
     ]);
-    return json({ success: true, data: products, products, pagination: { total, page, limit, pages: Math.ceil(total / limit) } });
+    return NextResponse.json(
+      { success: true, data: products, products, pagination: { total, page, limit, pages: Math.ceil(total / limit) } },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     console.error('GET products:', error);
     return json({ success: false, message: error.message || 'Failed to fetch products' }, 500);
