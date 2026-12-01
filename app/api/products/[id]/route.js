@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/database';
 import Product from '@/models/Product';
 import { verifyToken } from '@/lib/tokenUtils';
-import { normalizeProduct } from '@/lib/productResponse';
+import { normalizeProduct, normalizeProductUnit } from '@/lib/productResponse';
 
 const json = (body, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const adminAuth = request => {
@@ -39,21 +39,35 @@ async function update(request, params) {
     if (!Number.isFinite(price) || price < 0) return json({ success: false, message: 'Price must be a non-negative number' }, 400);
     product.price = price;
   }
-  const allowed = ['title','name','name_bn','description','description_bn','price','discountPrice','compareAtPrice','stock','quantity','stockQuantity','category','subCategory','images','primaryImage','image','sku','unit','moq','minOrder','status','featured','isFeatured','specifications','isActive','is_active'];
+  const nameFields = ['name', 'nameEn', 'name_en', 'nameBn', 'name_bn', 'title'];
+  if (nameFields.some(key => body[key] !== undefined)) {
+    const name = body.name || body.nameEn || body.name_en || body.nameBn || body.name_bn || body.title || '';
+    const nameBn = body.nameBn !== undefined || body.name_bn !== undefined
+      ? body.nameBn ?? body.name_bn ?? ''
+      : product.nameBn || product.name_bn || '';
+    product.name = name;
+    product.title = name;
+    product.nameBn = nameBn;
+    product.name_bn = nameBn;
+  }
+  const descriptionFields = ['description', 'descriptionEn', 'description_en', 'descriptionBn', 'description_bn'];
+  if (descriptionFields.some(key => body[key] !== undefined)) {
+    const description = body.description || body.descriptionEn || body.description_en || body.descriptionBn || body.description_bn || '';
+    const descriptionBn = body.descriptionBn !== undefined || body.description_bn !== undefined
+      ? body.descriptionBn ?? body.description_bn ?? ''
+      : product.descriptionBn || product.description_bn || '';
+    product.description = description;
+    product.descriptionBn = descriptionBn;
+    product.description_bn = descriptionBn;
+  }
+  const allowed = ['price','discountPrice','compareAtPrice','stock','quantity','stockQuantity','category','subCategory','images','primaryImage','image','sku','moq','minOrder','status','featured','isFeatured','specifications','isActive','is_active'];
   for (const key of allowed) {
     if (body[key] !== undefined) {
       if (key === 'is_active') product.isActive = Boolean(body[key]);
-      else if (key === 'name_en' || key === 'description_en') continue;
       else product[key] = body[key];
     }
   }
-  if (body.name_en !== undefined) { product.name = body.name_en; product.title = body.name_en; }
-  if (body.name !== undefined || body.title !== undefined) {
-    const name = body.name || body.title;
-    product.name = name;
-    product.title = name;
-  }
-  if (body.description_en !== undefined) product.description = body.description_en;
+  if (body.unit !== undefined) product.unit = normalizeProductUnit(body.unit);
   if (body.stock !== undefined || body.quantity !== undefined || body.stockQuantity !== undefined) {
     const stock = Number(body.stock ?? body.quantity ?? body.stockQuantity ?? 0);
     if (!Number.isFinite(stock) || stock < 0) return json({ success: false, message: 'Stock must be a non-negative number' }, 400);

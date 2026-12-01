@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/database';
 import Product from '@/models/Product';
 import { verifyToken } from '@/lib/tokenUtils';
-import { normalizeProduct } from '@/lib/productResponse';
+import { normalizeProduct, normalizeProductUnit } from '@/lib/productResponse';
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
 
@@ -40,7 +40,7 @@ export async function GET(request) {
 
     const [products, total] = await Promise.all([
       Product.find(query)
-        .select('_id id name title name_en name_bn description description_en description_bn price minPrice priceRange compareAtPrice discountPrice unit stock stockQuantity quantity category images image primaryImage isActive status featured isFeatured createdAt updatedAt')
+        .select('_id id name title name_en nameEn nameBn name_bn description description_en descriptionEn descriptionBn description_bn price minPrice priceRange compareAtPrice discountPrice unit stock stockQuantity quantity category images image primaryImage isActive status featured isFeatured createdAt updatedAt')
         .sort(sortQuery)
         .skip((page - 1) * limit)
         .limit(limit)
@@ -70,7 +70,10 @@ export async function POST(request) {
       return json({ success: false, message: 'Admin or supplier authentication required' }, 403);
     }
     const body = await request.json();
-    const name = body.name || body.title || body.name_en;
+    const name = body.name || body.nameEn || body.name_en || body.nameBn || body.name_bn || body.title;
+    const nameBn = body.nameBn || body.name_bn || '';
+    const description = body.description || body.descriptionEn || body.description_en || body.descriptionBn || body.description_bn || '';
+    const descriptionBn = body.descriptionBn || body.description_bn || '';
     const price = Number(body.price ?? body.minPrice ?? body.priceRange?.min);
     if (!name || !Number.isFinite(price) || price < 0) return json({ success: false, message: 'A product name and valid price are required' }, 400);
     const rawImages = Array.isArray(body.images)
@@ -82,9 +85,11 @@ export async function POST(request) {
     const product = await Product.create({
       title: name,
       name,
-      name_bn: body.name_bn || name,
-      description: body.description || body.description_en || '',
-      description_bn: body.description_bn || body.description || '',
+      nameBn,
+      name_bn: nameBn,
+      description,
+      descriptionBn,
+      description_bn: descriptionBn,
       price,
       discountPrice: Number(body.discountPrice || body.compareAtPrice || 0),
       compareAtPrice: Number(body.compareAtPrice || body.discountPrice || 0),
@@ -97,7 +102,7 @@ export async function POST(request) {
       images,
       primaryImage: body.primaryImage || images[0]?.url || images[0] || '',
       sku: body.sku || '',
-      unit: body.unit || 'piece',
+      unit: normalizeProductUnit(body.unit),
       moq: Number(body.moq || body.minOrder || 1),
       minOrder: Number(body.moq || body.minOrder || 1),
       status: body.status || (stock > 0 ? 'active' : 'out_of_stock'),

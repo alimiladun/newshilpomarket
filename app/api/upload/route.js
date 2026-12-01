@@ -8,13 +8,13 @@ import { verifyToken } from '@/lib/tokenUtils';
 const UPLOAD_DIRECTORY = path.join(process.cwd(), 'public', 'uploads');
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-function uploadResponse(request, file, buffer) {
+function uploadResponse(file, buffer) {
   return mkdir(UPLOAD_DIRECTORY, { recursive: true })
     .then(async () => {
       const extension = path.extname(file.name || '').replace(/[^a-zA-Z0-9.]/g, '').slice(0, 12);
       const filename = `${Date.now()}-${randomUUID()}${extension}`;
       await writeFile(path.join(UPLOAD_DIRECTORY, filename), buffer, { flag: 'wx' });
-      const url = new URL(`/uploads/${filename}`, request.url).toString();
+      const url = `/uploads/${filename}`;
       return NextResponse.json({ success: true, url, data: { url, publicId: '', resourceType: 'image', fallback: true } });
     });
 }
@@ -83,7 +83,7 @@ export async function POST(request) {
       }
     }
 
-    return await uploadResponse(request, file, buffer);
+    return await uploadResponse(file, buffer);
 
   } catch (error) {
     console.error('Upload error:', error);
