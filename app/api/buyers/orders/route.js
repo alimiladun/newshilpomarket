@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/database';
 import Order from '@/models/Order';
 import Product from '@/models/Product';
+import Buyer from '@/models/Buyer';
 import Transaction from '@/models/Transaction';
 import Notification from '@/models/Notification';
 import { verifyToken } from '@/lib/tokenUtils';

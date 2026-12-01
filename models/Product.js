@@ -48,6 +48,9 @@ const productSchema = new mongoose.Schema({
 
 productSchema.index({ isActive: 1, createdAt: -1 });
 productSchema.index({ category: 1, price: 1 });
+productSchema.index({ category: 1 });
+productSchema.index({ createdAt: -1 });
+productSchema.index({ price: 1 });
 
 productSchema.pre('validate', function(next) {
   if (!this.name && this.title) this.name = this.title;
@@ -67,7 +70,8 @@ productSchema.pre('save', function(next) {
   this.stockQuantity = this.stock;
   this.quantity = this.stock;
   this.inStock = this.stock > 0;
-  this.status = this.stock > 0 ? (this.status === 'draft' ? 'draft' : 'active') : 'out_of_stock';
+  const explicitlyInactive = this.isActive === false || this.status === 'draft';
+  this.status = this.stock > 0 ? (explicitlyInactive ? 'draft' : 'active') : 'out_of_stock';
   this.isActive = this.status === 'active';
   this.isFeatured = this.featured;
   next();
