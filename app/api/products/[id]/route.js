@@ -4,8 +4,14 @@ import { connectDB } from '@/lib/database';
 import Product from '@/models/Product';
 import { verifyToken } from '@/lib/tokenUtils';
 import { normalizeProduct, normalizeProductUnit } from '@/lib/productResponse';
+import { normalizeProductImages, parseProductBoolean, parseProductNumber, productImageInputs } from '@/lib/productInput';
 
-const json = (body, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+const json = (body, status = 200) => NextResponse.json(body, {
+  status,
+  headers: { 'Cache-Control': 'no-store, max-age=0' }
+});
+
+export const dynamic = 'force-dynamic';
 const adminAuth = request => {
   const decoded = verifyToken(request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || '');
   return decoded?.type === 'admin' || decoded?.type === 'supplier' ? decoded : null;
@@ -16,7 +22,18 @@ export async function GET(request, { params }) {
     await connectDB();
     const { id } = await params;
     if (!mongoose.isValidObjectId(id)) return json({ success: false, message: 'Invalid product id' }, 400);
-    const product = await Product.findById(id).lean();
+    const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+    const decoded = token ? verifyToken(token) : null;
+    const isAdmin = decoded?.type === 'admin';
+    const visibilityFilter = isAdmin
+      ? {}
+      : {
+          isDeleted: { $ne: true },
+          isApproved: { $ne: false },
+          isActive: { $ne: false },
+          status: { $in: ['active', 'out_of_stock'] }
+        };
+    const product = await Product.findOne({ _id: id, ...visibilityFilter }).lean();
     if (!product) return json({ success: false, message: 'Product not found' }, 404);
     const normalized = normalizeProduct(product);
     return json({ success: true, data: normalized, product: normalized });
@@ -35,48 +52,94 @@ async function update(request, params) {
   if (!product) return json({ success: false, message: 'Product not found' }, 404);
   const body = await request.json();
   if (body.price !== undefined || body.minPrice !== undefined || body.priceRange?.min !== undefined) {
-    const price = Number(body.price ?? body.minPrice ?? body.priceRange.min);
-    if (!Number.isFinite(price) || price < 0) return json({ success: false, message: 'Price must be a non-negative number' }, 400);
-    product.price = price;
+    try {
+      product.price = parseProductNumber(body.price ?? body.minPrice ?? body.priceRange.min, 'Price', null);
+      if (product.price === null) return json({ success: false, message: 'Price must be a non-negative number' }, 400);
+    } catch (error) {
+      return json({ success: false, message: error.message }, 400);
+    }
   }
-  const nameFields = ['name', 'nameEn', 'name_en', 'nameBn', 'name_bn', 'title'];
-  if (nameFields.some(key => body[key] !== undefined)) {
-    const name = body.name || body.nameEn || body.name_en || body.nameBn || body.name_bn || body.title || '';
+  const englishNameFields = ['name', 'nameEn', 'name_en', 'title'];
+  if (englishNameFields.some(key => body[key] !== undefined)) {
+    const name = String(body.name ?? body.nameEn ?? body.name_en ?? body.title ?? '').trim();
+    if (!name) return json({ success: false, message: 'Product name is required' }, 400);
+    product.name = name;
+    product.title = name;
+  }
+  if (body.nameBn !== undefined || body.name_bn !== undefined) {
     const nameBn = body.nameBn !== undefined || body.name_bn !== undefined
       ? body.nameBn ?? body.name_bn ?? ''
       : product.nameBn || product.name_bn || '';
-    product.name = name;
-    product.title = name;
     product.nameBn = nameBn;
     product.name_bn = nameBn;
   }
-  const descriptionFields = ['description', 'descriptionEn', 'description_en', 'descriptionBn', 'description_bn'];
-  if (descriptionFields.some(key => body[key] !== undefined)) {
-    const description = body.description || body.descriptionEn || body.description_en || body.descriptionBn || body.description_bn || '';
-    const descriptionBn = body.descriptionBn !== undefined || body.description_bn !== undefined
-      ? body.descriptionBn ?? body.description_bn ?? ''
-      : product.descriptionBn || product.description_bn || '';
+  if (body.description !== undefined || body.descriptionEn !== undefined || body.description_en !== undefined) {
+    const description = body.description ?? body.descriptionEn ?? body.description_en ?? '';
     product.description = description;
+  }
+  if (body.descriptionBn !== undefined || body.description_bn !== undefined) {
+    const descriptionBn = body.descriptionBn ?? body.description_bn ?? '';
     product.descriptionBn = descriptionBn;
     product.description_bn = descriptionBn;
   }
-  const allowed = ['price','discountPrice','compareAtPrice','stock','quantity','stockQuantity','category','subCategory','images','primaryImage','image','sku','moq','minOrder','status','featured','isFeatured','specifications','isActive','is_active'];
-  for (const key of allowed) {
-    if (body[key] !== undefined) {
-      if (key === 'is_active') product.isActive = Boolean(body[key]);
-      else product[key] = body[key];
+  for (const field of ['compareAtPrice', 'discountPrice']) {
+    if (body[field] !== undefined) {
+      try {
+        product[field] = parseProductNumber(body[field], field === 'compareAtPrice' ? 'Compare-at price' : 'Discount price', null);
+        if (product[field] === null) {
+          return json({ success: false, message: `${field} must be a non-negative number` }, 400);
+        }
+      } catch (error) {
+        return json({ success: false, message: error.message }, 400);
+      }
     }
+  }
+  if (body.category !== undefined) product.category = String(body.category ?? '').trim() || 'Other';
+  if (body.subCategory !== undefined) product.subCategory = String(body.subCategory ?? '').trim();
+  if (body.sku !== undefined) product.sku = String(body.sku ?? '').trim();
+  if (body.specifications !== undefined) product.specifications = body.specifications;
+  for (const field of ['moq', 'minOrder']) {
+    if (body[field] !== undefined) {
+      const value = Number(body[field]);
+      if (!Number.isInteger(value) || value < 1) return json({ success: false, message: `${field} must be a positive integer` }, 400);
+      product[field] = value;
+    }
+  }
+  if (body.featured !== undefined || body.isFeatured !== undefined) {
+    product.featured = parseProductBoolean(body.featured ?? body.isFeatured);
+    product.isFeatured = product.featured;
+  }
+  if (body.isActive !== undefined || body.is_active !== undefined) {
+    product.isActive = parseProductBoolean(body.isActive ?? body.is_active);
+  }
+  if (body.isApproved !== undefined) product.isApproved = parseProductBoolean(body.isApproved);
+  if (body.isDeleted !== undefined) product.isDeleted = parseProductBoolean(body.isDeleted);
+  if (body.status !== undefined) {
+    if (!['active', 'draft', 'out_of_stock'].includes(body.status)) {
+      return json({ success: false, message: 'Invalid product status' }, 400);
+    }
+    product.status = body.status;
   }
   if (body.unit !== undefined) product.unit = normalizeProductUnit(body.unit);
   if (body.stock !== undefined || body.quantity !== undefined || body.stockQuantity !== undefined) {
-    const stock = Number(body.stock ?? body.quantity ?? body.stockQuantity ?? 0);
-    if (!Number.isFinite(stock) || stock < 0) return json({ success: false, message: 'Stock must be a non-negative number' }, 400);
+    let stock;
+    try {
+      stock = parseProductNumber(body.stock ?? body.quantity ?? body.stockQuantity, 'Stock', null);
+      if (stock === null) return json({ success: false, message: 'Stock must be a non-negative number' }, 400);
+    } catch (error) {
+      return json({ success: false, message: error.message }, 400);
+    }
     product.stock = stock; product.quantity = stock; product.stockQuantity = stock;
   }
-  if (body.images && !Array.isArray(body.images)) product.images = [body.images];
-  if (Array.isArray(body.images)) product.images = body.images.map(image => typeof image === 'string' ? { url: image, resourceType: 'image' } : image);
-  const image = body.image_url || body.image;
-  if (image) { product.images = [{ url: image, resourceType: 'image' }]; product.primaryImage = image; }
+  const imageInputs = productImageInputs(body);
+  if (imageInputs !== undefined) {
+    try {
+      product.images = normalizeProductImages(imageInputs);
+      product.primaryImage = product.images[0]?.url || '';
+    } catch (error) {
+      return json({ success: false, message: error.message }, 400);
+    }
+  }
   await product.save();
   const normalized = normalizeProduct(product);
   return json({ success: true, message: 'Product updated successfully', data: normalized, product: normalized });

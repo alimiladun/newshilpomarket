@@ -41,6 +41,8 @@ const productSchema = new mongoose.Schema({
   maxOrder: { type: Number, default: 10000, min: 1 },
   status: { type: String, enum: ['active', 'draft', 'out_of_stock'], default: 'active' },
   isActive: { type: Boolean, default: true },
+  isApproved: { type: Boolean, default: true },
+  isDeleted: { type: Boolean, default: false },
   featured: { type: Boolean, default: false },
   isFeatured: { type: Boolean, default: false },
   specifications: { type: mongoose.Schema.Types.Mixed, default: {} },
@@ -85,8 +87,8 @@ productSchema.pre('save', function(next) {
   this.quantity = this.stock;
   this.inStock = this.stock > 0;
   const explicitlyInactive = this.isActive === false || this.status === 'draft';
-  this.status = this.stock > 0 ? (explicitlyInactive ? 'draft' : 'active') : 'out_of_stock';
-  this.isActive = this.status === 'active';
+  this.status = explicitlyInactive ? 'draft' : (this.stock > 0 ? 'active' : 'out_of_stock');
+  this.isActive = !explicitlyInactive;
   this.isFeatured = this.featured;
   next();
 });

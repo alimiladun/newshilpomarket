@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 
 const LOCAL_ORIGINS = ['http://localhost:3000', 'http://localhost:5173'];
 const PRODUCTION_ORIGIN = 'https://github-website-editor.vercel.app';
-const PREVIEW_HOST_PATTERN = /^github-website-editor-[a-z0-9-]+\.vercel\.app$/i;
 
 function getAllowedOrigins() {
   const configuredOrigins = process.env.CORS_ALLOWED_ORIGINS
@@ -35,7 +34,8 @@ function isAllowedOrigin(origin) {
     const url = new URL(origin);
     if (url.protocol !== 'https:' || url.origin !== origin) return false;
 
-    return url.origin === PRODUCTION_ORIGIN || PREVIEW_HOST_PATTERN.test(url.hostname);
+    return url.origin === PRODUCTION_ORIGIN
+      || (url.hostname.endsWith('.vercel.app') && url.hostname !== 'vercel.app');
   } catch {
     return false;
   }
@@ -43,9 +43,17 @@ function isAllowedOrigin(origin) {
 
 export function middleware(request) {
   const headers = corsHeaders(request.headers.get('origin'));
+  const pathname = request.nextUrl.pathname;
+  if (
+    /^\/api\/products(?:\/|$)/.test(pathname)
+    || /^\/api\/admin(?:\/|$)/.test(pathname)
+    || /^\/api\/buyers\/orders(?:\/|$)/.test(pathname)
+  ) {
+    headers.set('Cache-Control', 'no-store, max-age=0');
+  }
 
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers });
+    return new Response(null, { status: 200, headers });
   }
 
   const response = NextResponse.next();

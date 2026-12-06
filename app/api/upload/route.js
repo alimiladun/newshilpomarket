@@ -22,6 +22,20 @@ export async function POST(request) {
       }, { status: decoded ? 403 : 401 });
     }
 
+    if (request.headers.get('content-type')?.includes('application/json')) {
+      const { url } = await request.json();
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(typeof url === 'string' ? url.trim() : '');
+      } catch {
+        return NextResponse.json({ success: false, message: 'A valid HTTPS image URL is required' }, { status: 400 });
+      }
+      if (parsedUrl.protocol !== 'https:' || !parsedUrl.hostname) {
+        return NextResponse.json({ success: false, message: 'A valid HTTPS image URL is required' }, { status: 400 });
+      }
+      return NextResponse.json({ success: true, url: parsedUrl.toString() });
+    }
+
     const formData = await request.formData();
     const file = formData.get('file');
 

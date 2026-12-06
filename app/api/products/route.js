@@ -3,8 +3,14 @@ import { connectDB } from '@/lib/database';
 import Product from '@/models/Product';
 import { verifyToken } from '@/lib/tokenUtils';
 import { normalizeProduct, normalizeProductUnit } from '@/lib/productResponse';
+import { normalizeProductImages, parseProductBoolean, parseProductNumber, productImageInputs } from '@/lib/productInput';
 
-const json = (body, status = 200) => NextResponse.json(body, { status });
+const json = (body, status = 200) => NextResponse.json(body, {
+  status,
+  headers: { 'Cache-Control': 'no-store, max-age=0' }
+});
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(request) {
   try {
@@ -25,10 +31,17 @@ export async function GET(request) {
 
     const query = isAdmin
       ? {}
-      : { $or: [{ isActive: true }, { status: { $in: ['active', 'out_of_stock'] } }] };
+      : {
+          $and: [
+            { isDeleted: { $ne: true } },
+            { isApproved: { $ne: false } },
+            { isActive: { $ne: false } },
+            { status: { $in: ['active', 'out_of_stock'] } }
+          ]
+        };
     if (q.trim()) {
       const regex = new RegExp(q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      query.$and = [{ $or: [{ name: regex }, { title: regex }, { name_bn: regex }, { description: regex }, { category: regex }] }];
+      query.$and = [...(query.$and || []), { $or: [{ name: regex }, { title: regex }, { name_bn: regex }, { description: regex }, { category: regex }] }];
     }
     if (category && category !== 'all') query.category = new RegExp(`^${category}$`, 'i');
     if (minPrice !== null && Number.isFinite(minPrice) && minPrice >= 0) query.price = { ...query.price, $gte: minPrice };
@@ -40,7 +53,7 @@ export async function GET(request) {
 
     const [products, total] = await Promise.all([
       Product.find(query)
-        .select('_id id name title name_en nameEn nameBn name_bn description description_en descriptionEn descriptionBn description_bn price minPrice priceRange compareAtPrice discountPrice unit stock stockQuantity quantity category images image primaryImage isActive status featured isFeatured createdAt updatedAt')
+        .select('_id id name title name_en nameEn nameBn name_bn description description_en descriptionEn descriptionBn description_bn price minPrice priceRange compareAtPrice discountPrice unit stock stockQuantity quantity category images image primaryImage isActive isApproved isDeleted status featured isFeatured createdAt updatedAt')
         .sort(sortQuery)
         .skip((page - 1) * limit)
         .limit(limit)
@@ -48,12 +61,9 @@ export async function GET(request) {
       Product.countDocuments(query)
     ]);
     const normalizedProducts = products.map(normalizeProduct);
-    const cacheControl = isAdmin
-      ? 'no-store'
-      : 'public, s-maxage=30, stale-while-revalidate=60';
     return NextResponse.json(
       { success: true, data: normalizedProducts, products: normalizedProducts, pagination: { total, page, limit, pages: Math.ceil(total / limit) } },
-      { headers: { 'Cache-Control': cacheControl } }
+      { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   } catch (error) {
     console.error('GET products:', error);
@@ -70,18 +80,18 @@ export async function POST(request) {
       return json({ success: false, message: 'Admin or supplier authentication required' }, 403);
     }
     const body = await request.json();
-    const name = body.name || body.nameEn || body.name_en || body.nameBn || body.name_bn || body.title;
+    const name = String(body.name || body.nameEn || body.name_en || body.title || '').trim();
     const nameBn = body.nameBn || body.name_bn || '';
-    const description = body.description || body.descriptionEn || body.description_en || body.descriptionBn || body.description_bn || '';
+    const description = body.description || body.descriptionEn || body.description_en || '';
     const descriptionBn = body.descriptionBn || body.description_bn || '';
-    const price = Number(body.price ?? body.minPrice ?? body.priceRange?.min);
-    if (!name || !Number.isFinite(price) || price < 0) return json({ success: false, message: 'A product name and valid price are required' }, 400);
-    const rawImages = Array.isArray(body.images)
-      ? body.images
-      : (body.imageUrl || body.image_url || body.image ? [body.imageUrl || body.image_url || body.image] : []);
-    const images = rawImages.map(image => typeof image === 'string' ? { url: image, resourceType: 'image' } : image);
-    const stock = Number(body.stock ?? body.quantity ?? body.stockQuantity ?? 0);
-    if (!Number.isFinite(stock) || stock < 0) return json({ success: false, message: 'Stock must be a non-negative number' }, 400);
+    const price = parseProductNumber(body.price ?? body.minPrice ?? body.priceRange?.min, 'Price', null);
+    if (!name || price === null) return json({ success: false, message: 'A product name and valid price are required' }, 400);
+    const images = normalizeProductImages(productImageInputs(body) || []);
+    const stock = parseProductNumber(body.stock ?? body.quantity ?? body.stockQuantity, 'Stock', 10);
+    const compareAtPrice = parseProductNumber(body.compareAtPrice, 'Compare-at price', 0);
+    const discountPrice = parseProductNumber(body.discountPrice, 'Discount price', 0);
+    const isActive = parseProductBoolean(body.isActive ?? body.is_active, true);
+    const featured = parseProductBoolean(body.featured ?? body.isFeatured);
     const product = await Product.create({
       title: name,
       name,
@@ -91,29 +101,34 @@ export async function POST(request) {
       descriptionBn,
       description_bn: descriptionBn,
       price,
-      discountPrice: Number(body.discountPrice || body.compareAtPrice || 0),
-      compareAtPrice: Number(body.compareAtPrice || body.discountPrice || 0),
+      discountPrice,
+      compareAtPrice,
       stock,
       quantity: stock,
       stockQuantity: stock,
       inStock: stock > 0,
-      category: body.category || 'Other',
+      category: String(body.category || 'Other').trim() || 'Other',
       subCategory: body.subCategory || '',
       images,
-      primaryImage: body.primaryImage || images[0]?.url || images[0] || '',
+      primaryImage: images[0]?.url || '',
       sku: body.sku || '',
       unit: normalizeProductUnit(body.unit),
       moq: Number(body.moq || body.minOrder || 1),
       minOrder: Number(body.moq || body.minOrder || 1),
-      status: body.status || (stock > 0 ? 'active' : 'out_of_stock'),
-      isActive: body.isActive ?? body.is_active ?? (stock > 0),
-      featured: Boolean(body.featured ?? body.isFeatured),
-      isFeatured: Boolean(body.featured ?? body.isFeatured),
+      status: body.status || 'active',
+      isActive,
+      isApproved: true,
+      isDeleted: false,
+      featured,
+      isFeatured: featured,
       specifications: body.specifications || {}
     });
     const normalized = normalizeProduct(product);
     return json({ success: true, message: 'Product created successfully', data: normalized, product: normalized }, 201);
   } catch (error) {
+    if (error instanceof Error && /^(Product images|Price|Stock|Compare-at price|Discount price)/.test(error.message)) {
+      return json({ success: false, message: error.message }, 400);
+    }
     console.error('POST product:', error);
     return json({ success: false, message: error.message || 'Failed to create product' }, 500);
   }
